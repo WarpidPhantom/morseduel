@@ -1134,8 +1134,8 @@ const W=Math.round(dw/z);de.style.zoom='';m.content='width='+W+',user-scalable=n
 setTimeout(()=>{if(Math.abs(innerWidth-W)>3){m.content=VBASE;de.style.zoom=z}},300);
 },applyZoom.key===undefined||force===true?0:350);
 }
-addEventListener('resize',()=>{if(document.body.classList.contains('kb'))return;sizeVars();if(S.zoom==='Auto'||(S.zoom!==100&&devW()!==applyZoom.dw))applyZoom()});
-setInterval(()=>{const de=document.documentElement,m=document.querySelector('meta[name=viewport]'),z=zoomNow();
+addEventListener('resize',()=>{if(document.body.classList.contains('kb')||Date.now()<window.kbHold)return;sizeVars();if(S.zoom==='Auto'||(S.zoom!==100&&devW()!==applyZoom.dw))applyZoom()});
+setInterval(()=>{if(document.body.classList.contains('kb')||Date.now()<window.kbHold)return;const de=document.documentElement,m=document.querySelector('meta[name=viewport]'),z=zoomNow();
 if(z===1){if(de.style.zoom||(m&&m.content!==VBASE))applyZoom(true);return}
 const want=Math.round(devW()/z),okMeta=!!(m&&m.content.indexOf('width='+want+',')===0),okCss=parseFloat(de.style.zoom)===z;
 if(!okMeta&&!okCss)applyZoom(true)},2000);
@@ -8240,7 +8240,7 @@ function machine(P,api){
  const index=(a,k,l)=>{if(!Array.isArray(a)&&typeof a!=='string')err('only lists and text can use [ ]',l);k=num(k,l);if(k<0)k+=a.length;if(!Number.isInteger(k)||k<0||k>=a.length)err('index out of range',l);return k};
  function ev(e,L,l){tick(l);switch(e[0]){
   case'lit':return e[1];
-  case'var':if(L&&L.has(e[1]))return L.get(e[1]);if(G_.has(e[1]))return G_.get(e[1]);if(e[1]==='players')return api.count();if(e[1]==='win_score')return api.win();return err('"'+e[1]+'" is not defined',l);
+  case'var':if(L&&L.has(e[1]))return L.get(e[1]);if(G_.has(e[1]))return G_.get(e[1]);if(e[1]==='players')return api.count();if(e[1]==='win_score')return api.win();if(e[1]==='start_lives')return S.lives;if(e[1]==='total_score')return ps.reduce((t,p)=>t+p.score,0);if(e[1]==='average_score')return Math.round(ps.reduce((t,p)=>t+p.score,0)/(ps.length||1));return err('"'+e[1]+'" is not defined',l);
   case'list':grow(e[1].length,l);return e[1].map(x=>ev(x,L,l));
   case'idx':{const a=ev(e[1],L,l);return a[index(a,ev(e[2],L,l),l)]}
   case'neg':return-num(ev(e[1],L,l),l);
@@ -8310,7 +8310,29 @@ const fn=new Map(Object.entries({
  eliminate:(a,h)=>{P(a,h).out=true;return null},
  alive:(a,h)=>!P(a,h).out,
  others:(a,h)=>{const me=P(a,h);return ps.map((p,i)=>i).filter(i=>ps[i]!==me&&!ps[i].out)},
- leader:()=>ps.reduce((b,p,i)=>p.score>ps[b].score?i:b,0)
+ reset_score:(a,h)=>{P(a,h).score=0;return null},
+ reset_streak:(a,h)=>{P(a,h).streak=0;return null},
+ set_streak:(a,h)=>{P(a,h).streak=Math.max(0,whole(a,h,1));return null},
+ add_lives:(a,h)=>{const p=P(a,h);p.lives=Math.max(0,Math.min(9999,p.lives+whole(a,h,1)));return null},
+ revive:(a,h)=>{const p=P(a,h);p.out=false;p.lives=Math.max(1,p.lives);return null},
+ swap_scores:(a,h)=>{const x=P(a,h),y=P([a[1]],h),t=x.score;x.score=y.score;y.score=t;return null},
+ steal_points:(a,h)=>{const x=P(a,h),y=P([a[1]],h),n=x===y?0:Math.max(0,Math.min(y.score,whole(a,h,2)));y.score-=n;x.score+=n;return null},
+ add_all:(a,h)=>{const n=Math.max(-9999,Math.min(9999,Math.round(h.num(0))));ps.forEach(p=>{if(!p.out)p.score=Math.max(-9999,Math.min(9999,p.score+n))});return null},
+ say_all:(a,h)=>{ps.forEach((p,i)=>fn.get('say')([i,a[0]],h));return null},
+ set_var:(a,h)=>{const p=P(a,h),k=h.str(a[1]).slice(0,24);p.cv=p.cv||new Map();if(p.cv.has(k)||p.cv.size<50)p.cv.set(k,h.num(2));return null},
+ get_var:(a,h)=>{const p=P(a,h);return p.cv&&p.cv.get(h.str(a[1]).slice(0,24))||0},
+ leader:()=>ps.reduce((b,p,i)=>p.score>ps[b].score?i:b,0),
+ right_count:(a,h)=>P(a,h).right||0,
+ wrong_count:(a,h)=>P(a,h).wr||0,
+ best_streak:(a,h)=>P(a,h).best||0,
+ question_number:(a,h)=>P(a,h).qn||0,
+ my_rank:(a,h)=>{const me=P(a,h);return 1+ps.filter(p=>p.score>me.score).length},
+ points_left:(a,h)=>Math.max(0,S.win-P(a,h).score),
+ is_leader:(a,h)=>{const me=P(a,h);return ps.every(p=>p.score<=me.score)},
+ game_time:()=>Math.floor((Date.now()-(G.t0||Date.now()))/1000),
+ top_score:()=>Math.max(...ps.map(p=>p.score)),
+ low_score:()=>Math.min(...ps.map(p=>p.score)),
+ players_alive:()=>ps.filter(p=>!p.out).length
 }));
 const api={fn,count:()=>ps.length,win:()=>S.win};
 /* ---------- saved modes ---------- */
@@ -8320,6 +8342,7 @@ try{const d=JSON.parse(localStorage.getItem('duelCustom'));if(d&&Array.isArray(d
 {const OLDIDS=[2054595924, -1120656787, 366010891, 967443043, -80315177],H=s=>[...s].reduce((t,c)=>(t*31+c.charCodeAt(0))|0,7),keepId=DB.list[DB.cur];
 DB.list=DB.list.filter(x=>x.l||x.v||!OLDIDS.includes(H(x.c)));if(!DB.list.length)DB.list=[BLANK()];DB.cur=Math.max(0,DB.list.indexOf(keepId))}
 const cur=()=>DB.list[DB.cur]||DB.list[DB.cur=0];
+const SENSE=['right_count','wrong_count','best_streak','question_number','my_rank','points_left','is_leader'],SENSEG=['game_time','top_score','low_score','players_alive'];
 /* every language is translated, line for line, into the sandboxed rules language */
 const START={py:'def on_correct(p):\n    add_score(p, 1)\n',js:'function on_correct(p) {\n  add_score(p, 1);\n}\n',lua:'function on_correct(p)\n  add_score(p, 1)\nend\n',sc:'when correct\n  change score by 1\nend\n'};
 /* forgive phone punctuation and habits from other languages */
@@ -8336,7 +8359,7 @@ const pyLine=line=>{const q=[];let t=line.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|
 function toPy(m){const src=tidy(m.c),l=m.l||'py';if(l==='py')return src.split('\n').map(pyLine).join('\n');
  const out=[];let d=0;const put=(n,t)=>{while(out.length<n)out.push('');out.push('    '.repeat(d)+t)};
  const strings=[],hide=s=>s.replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g,x=>'§'+(strings.push(x)-1)+'§'),show=s=>s.replace(/§(\d+)§/g,(_,i)=>strings[i]);
- const ops=s=>(l==='sc'?s.replace(/\b(score|lives|streak)\b(?!\s*\()/g,'$1(p)').replace(/([^=!<>])=(?!=)/g,'$1=='):s).replace(/!==?|~=/g,'!=').replace(/===/g,'==').replace(/&&/g,' and ').replace(/\|\|/g,' or ').replace(/!(?!=)/g,' not ').replace(/\btrue\b/g,'True').replace(/\bfalse\b/g,'False').replace(/\b(null|nil)\b/g,'None').replace(/\btostring\b/g,'str').replace(/\.\./g,'+').trim();
+ const ops=s=>(l==='sc'?s.replace(new RegExp('\\b('+SENSE.join('|')+')\\b(?!\\s*\\()','g'),'$1(p)').replace(new RegExp('\\b('+SENSEG.join('|')+')\\b(?!\\s*\\()','g'),'$1()').replace(/\b(score|lives|streak)\b(?!\s*\()/g,'$1(p)').replace(/([^=!<>])=(?!=)/g,'$1=='):s).replace(/!==?|~=/g,'!=').replace(/===/g,'==').replace(/&&/g,' and ').replace(/\|\|/g,' or ').replace(/!(?!=)/g,' not ').replace(/\btrue\b/g,'True').replace(/\bfalse\b/g,'False').replace(/\b(null|nil)\b/g,'None').replace(/\btostring\b/g,'str').replace(/\.\./g,'+').trim();
  if(l==='js'){
   const s=hide(src).replace(/\/\/.*$/gm,'');let buf='',par=0,line=0,at=0;const open=[];
   const stmt=()=>{let t=buf.trim();buf='';if(!t)return;t=ops(t.replace(/^(let|const|var)\s+/,'').replace(/^(\w+(\[.*\])?)\+\+$/,'$1 += 1').replace(/^(\w+(\[.*\])?)--$/,'$1 -= 1'));put(at,t==='continue'||t==='break'||t.startsWith('return')?t:t)};
@@ -8373,8 +8396,15 @@ function toPy(m){const src=tidy(m.c),l=m.l||'py';if(l==='py')return src.split('\
    if(r=t.match(/^repeat (.+)$/))return block('for i in range('+ops(r[1])+'):');
    if(r=t.match(/^change (score|lives) by (.+)$/))return put(n,r[1]==='score'?'add_score(p, '+ops(r[2])+')':'set_lives(p, lives(p) + '+ops(r[2])+')');
    if(r=t.match(/^set (score|lives) to (.+)$/))return put(n,'set_'+r[1]+'(p, '+ops(r[2])+')');
+   if(r=t.match(/^say all (.+)$/))return put(n,'say_all(str('+ops(r[1])+'))');
    if(r=t.match(/^say (.+)$/))return put(n,'say(p, str('+ops(r[1])+'))');
    if(t==='eliminate')return put(n,'eliminate(p)');
+   if(t==='revive')return put(n,'revive(p)');
+   if(r=t.match(/^reset (score|streak)$/))return put(n,'reset_'+r[1]+'(p)');
+   if(r=t.match(/^set streak to (.+)$/))return put(n,'set_streak(p, '+ops(r[1])+')');
+   if(r=t.match(/^change everyone by (.+)$/))return put(n,'add_all('+ops(r[1])+')');
+   if(t==='swap with leader')return put(n,'swap_scores(p, leader())');
+   if(r=t.match(/^steal (.+) from leader$/))return put(n,'steal_points(p, leader(), '+ops(r[1])+')');
    if(r=t.match(/^set (\w+) to (.+)$/))return put(n,r[1]+' = '+ops(r[2]));
    if(r=t.match(/^change (\w+) by (.+)$/))return put(n,r[1]+' += '+ops(r[2]));
    if(t==='for each other')return block('for q in others(p):');
@@ -8390,10 +8420,10 @@ window.CG={
  last:'',
  name:()=>cur().n,
  has:n=>!!(M&&M.has(n)),
- start(){M=null;CG.last='';try{const m=machine(parse(toPy(cur())),api);DECIDES=usesWinner(toPy(cur()));m.load();m.call('on_start',[]);M=m}catch(e){fail(e)}},
+ start(){M=null;CG.last='';ps.forEach(p=>{p.wr=0;p.right=0;p.best=0;p.cv=new Map()});try{const m=machine(parse(toPy(cur())),api);DECIDES=usesWinner(toPy(cur()));m.load();m.call('on_start',[]);M=m}catch(e){fail(e)}},
  snap:()=>ps.map(p=>({score:p.score,lives:p.lives,out:p.out})),
  /* a script's handler replaces the normal scoring for that event */
- event(n,i,before){if(!CG.has(n))return;ps.forEach((p,k)=>FIELDS.forEach(f=>p[f]=before[k][f]));try{M.call(n,[i])}catch(e){fail(e)}},
+ event(n,i,before){if(n==='on_wrong'&&ps[i])ps[i].wr=(ps[i].wr||0)+1;if(!CG.has(n))return;ps.forEach((p,k)=>FIELDS.forEach(f=>p[f]=before[k][f]));try{M.call(n,[i])}catch(e){fail(e)}},
  decides:()=>!!M&&DECIDES,
  winner(){const w=M.get('winner');if(Number.isInteger(w)&&ps[w])return w;return w===-2||ps.every(p=>p.out)?-1:null},
  check(src){try{const m=machine(parse(toPy({c:src,l:cur().l})),api);m.load();return['on_start','on_correct','on_wrong'].some(m.has)?'':'Add at least one of: on_start, on_correct, on_wrong'}catch(e){return e.mini?e.message:'This script could not be read'}}
@@ -8409,6 +8439,18 @@ Values: players, win_score
 score(p)  add_score(p,n)  set_score(p,n)  streak(p)
 lives(p)  set_lives(p,n)  eliminate(p)  alive(p)
 others(p)  leader()  name(p)  say(p,"text")  randint(a,b)
+Sensing: right_count(p)  wrong_count(p)  best_streak(p)
+question_number(p)  my_rank(p)  points_left(p)  is_leader(p)
+game_time()  top_score()  low_score()  players_alive()
+(In Scratch, write them without brackets.)
+More values: start_lives  total_score  average_score
+Actions: reset_score(p)  reset_streak(p)  set_streak(p,n)
+add_lives(p,n)  revive(p)  swap_scores(a,b)
+steal_points(to,from,n)  add_all(n)  say_all("text")
+set_var(p,"coins",n)  get_var(p,"coins")
+Scratch: revive, reset score, reset streak,
+set streak to N, change everyone by N, say all "hi",
+swap with leader, steal N from leader
 Works: if/elif/else, for, while, def, lists, + - * / // % **
 winner = p makes player p win. -1 = nobody yet, -2 = draw.
 If you never use winner, first to win_score wins.</pre></details>
@@ -8424,7 +8466,7 @@ ov.onclick=e=>{const a=e.target.closest('button')?.dataset.a;if(!a)return;
  if(a==='tab'){ta.setRangeText('    ',ta.selectionStart,ta.selectionEnd,'end');ta.focus()}
  if(a==='new'){if(DB.list.length>=20)return note('20 modes is the limit',1);keep();DB.cur=DB.list.push({n:'My mode',c:'def on_correct(p):\n    add_score(p, 1)\n'})-1;save();show()}
  if(a==='del'){if(DB.list.length<2)return note('Keep at least one mode',1);const b=e.target.closest('button');if(!b.dataset.s){b.dataset.s=1;b.textContent='Sure?';setTimeout(()=>{delete b.dataset.s;b.textContent='Delete'},3000);return}DB.list.splice(DB.cur,1);DB.cur=0;save();show()}
- if(a==='save'){keep();const i=DB.cur;show();const bad=CG.check(cur().c)||(/\bN\b/.test(cur().c.replace(/"[^"\n]*"/g,''))?'Replace N with a number':'');note(bad||'Saved. No errors found.',bad);const b=document.getElementById('cgopen');if(b)b.textContent='Edit rules: '+cur().n}
+ if(a==='save'){keep();const i=DB.cur;show();clearTimeout(liveT);const bad=fullCheck();note(bad||'Saved. No errors found.',bad);const b=document.getElementById('cgopen');if(b)b.textContent='Edit rules: '+cur().n}
  if(a==='tab')paint();
  if(a==='close'){if(!VIEW)keep();ov.hidden=true;setup()}
 };
@@ -8437,7 +8479,8 @@ const foot=ov.querySelector('.foot'),chips=document.createElement('div');chips.c
 const allow=document.createElement('label');allow.className='allow';allow.innerHTML='<input type="checkbox"> Let guests view this code';ov.querySelector('.head').after(allow);
 let SHARE=false,VIEW=false,HOSTCODE=null;
 const EV=['on_start','on_correct','on_wrong'],CT=['def','if','elif','else','for','while','in','return','break','continue','pass','and','or','not','True','False','None'],
-FN=['score','add_score','set_score','streak','lives','set_lives','eliminate','alive','others','leader','name','say','randint','range','len','str','int','abs','round','min','max','sum'],VR=['players','win_score','winner'];
+FN=['score','add_score','set_score','streak','lives','set_lives','eliminate','alive','others','leader','name','say','randint','range','len','str','int','abs','round','min','max','sum',...SENSE,...SENSEG],VR=['players','win_score','winner','start_lives','total_score','average_score'];
+FN.push('reset_score','reset_streak','set_streak','add_lives','revive','swap_scores','steal_points','add_all','say_all','set_var','get_var');
 const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
 const color=l=>l.replace(lang()==='js'?/(\/\/.*)|("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_]\w*)|([^\/"'\w]+|\/)/g:lang()==='lua'?/(--.*)|("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_]\w*)|([^-"'\w]+|-)/g:/(#.*)|("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_]\w*)|([^#"'\w]+)/g,(m,c,s,n,w,o)=>{
  const k=c?'c':s?'s':n?'n':w?(EV.includes(w)?'e':CT.includes(w)||/^(function|let|const|var|of|local|end|then|do|elseif|when|repeat|change|set|to|by)$/.test(w)?'k':FN.includes(w)?'f':VR.includes(w)?'v':''):'';return k?'<span class="t'+k+'">'+esc(m)+'</span>':esc(m)});
@@ -8457,34 +8500,36 @@ ta.addEventListener('input',e=>{if(e.inputType!=='insertLineBreak')return;const 
 function expandAll(){ta.value=ta.value.split('\n').map((l,n,all)=>{const ins=typed(l);if(ins===null||/^\s*(if|for|end|repeat)\b/.test(l))return l;return l.match(/^\s*/)[0]+ins.replace(/\s+$/,'')}).join('\n');paint()}
 ov.addEventListener('click',e=>{if(e.target.closest('[data-a=save]'))expandAll()},true);
 const pop=document.createElement('div');pop.className='acpop';pop.setAttribute('role','listbox');pop.hidden=true;wrap.append(pop);
-let list=[],pick=0,cut=0;
+let list=[],pick=0,cut=0,idle=0;
 const vars=()=>[...new Set([...ta.value.matchAll(/^\s*(?:let |const |var |local |set )?([A-Za-z_]\w*)(?:\s*=(?!=)| to )/gm)].map(m=>m[1]))].filter(v=>v!=='winner'&&v!=='score'&&v!=='lives');
 /* one step at a time: only the next part of the line is offered */
 function put(from,text){ta.setRangeText(text,from,ta.selectionEnd,'end');ta.focus();hole(from,text);paint();reveal();next()}
-function code(words,L){const[v,a,b,c]=words,val=x=>['score','lives','streak'].includes(x)?x+'(p)':x;
+function code(words,L){const[v,a,b,c]=words,val=x=>['score','lives','streak',...SENSE].includes(x)?x+'(p)':SENSEG.includes(x)?x+'()':x;
  if(v==='when')return{js:'function on_'+a+(a==='start'?'()':'(p)')+' {\n  ',lua:'function on_'+a+(a==='start'?'()':'(p)')+'\n  ',py:'def on_'+a+(a==='start'?'()':'(p)')+':\n    '}[L];
  const semi=L==='js'?';':'';
  if(v==='set')return(a==='score'||a==='lives'?'set_'+a+'(p, '+val(b)+')':(L==='js'?'let ':'')+a+' = '+val(b))+semi;
  if(v==='change')return(a==='score'?'add_score(p, '+val(b)+')':a==='lives'?'set_lives(p, lives(p) + '+val(b)+')':L==='lua'?a+' = '+a+' + '+val(b):a+' += '+val(b))+semi;
  if(v==='if'){const t=val(a)+' '+(b==='='?'==':b)+' '+val(c);return{js:'if ('+t+') {\n  ',lua:'if '+t+' then\n  ',py:'if '+t+':\n    '}[L]}
  if(v==='repeat')return{js:'for (let i = 0; i < '+val(a)+'; i++) {\n  ',lua:'for i = 1, '+val(a)+' do\n  ',py:'for i in range('+val(a)+'):\n    '}[L]}
-function next(){const L=lang(),at=ta.selectionStart,end=ta.selectionEnd,start=ta.value.lastIndexOf('\n',at-1)+1,rest=ta.value.slice(end).split('\n')[0],sel=ta.value.slice(at,end);
+function next(){clearTimeout(idle);if(lang()!=='sc')return offer();if(list.length){list=[];draw()}idle=setTimeout(offer,200)}
+function offer(){const L=lang(),at=ta.selectionStart,end=ta.selectionEnd,start=ta.value.lastIndexOf('\n',at-1)+1,rest=ta.value.slice(end).split('\n')[0],sel=ta.value.slice(at,end);
  list=[];if(VIEW||document.activeElement!==ta||rest.trim()||(sel&&sel!=='N'))return draw();
  const line=ta.value.slice(start,at),pad=line.match(/^\s*/)[0],words=line.slice(pad.length).split(' '),part=sel?'':words.pop(),from=at-part.length,v=words[0];
  const done=all=>{let t=code(all,L);if(all.includes('N'))t=t.replace(/\n\s*$/,'');put(start,pad+t.replace(/\n/g,'\n'+pad))};
  const word=(w,show)=>[show||w,()=>put(from,w+' ')];
  const last=(w,sc,all,show)=>[show||w,()=>L==='sc'?put(from,all.includes('N')?sc.replace(/\n\s*$/,''):sc):done(all)];
- const names=['score','lives',...vars()],values=['N',...vars()];
+ const names=['score','lives',...vars()],values=['N',...vars(),'score','lives','streak',...SENSE,...SENSEG,'players','win_score','start_lives','total_score','average_score'];
  let o=[];
  if(sel){o=values.map(x=>[x,()=>{if(x!=='N')put(at,x)}])}
  else if(!words.length){const whole=(n,py,js,lua,sc)=>[n,()=>{const t={py,js,lua,sc}[L];put(start,(/^(end|else)/.test(n)?pad.replace(/ {1,4}$/,''):pad)+t)}];
   o=[word('when'),word('change'),word('set'),word('if'),word('repeat'),whole('say','say(p, "")','say(p, "");','say(p, "")','say ""'),whole('eliminate','eliminate(p)','eliminate(p);','eliminate(p)','eliminate'),whole('win','winner = p','winner = p;','winner = p','win'),
+  ...[['revive','revive(p)','revive'],['reset score','reset_score(p)','reset score'],['reset streak','reset_streak(p)','reset streak'],['swap with leader','swap_scores(p, leader())','swap with leader'],['steal from leader','steal_points(p, leader(), 1)','steal 1 from leader'],['change everyone','add_all(1)','change everyone by 1'],['say all','say_all("")','say all ""']].map(([n,c,sc])=>whole(n,c,c+';',c,sc)),
   whole('else','else:\n    ','} else {\n  ','else\n  ','else\n    '),...(L==='py'?[]:[whole('end','','}\n','end\n','end\n')])]}
  else if(v==='when'&&words.length===1)o=['start','correct','wrong'].map(x=>last(x,x+'\n    ',['when',x]));
  else if((v==='change'||v==='set')&&words.length===1)o=[...names.map(x=>word(x)),...(v==='set'?[word('my_var','new variable')]:[])];
  else if((v==='change'||v==='set')&&words.length===2){const join=v==='set'?'to':'by';o=values.map(x=>last(x,join+' '+x,[v,words[1],x]))}
  else if((v==='change'||v==='set')&&words.length===3)o=values.map(x=>[x,()=>put(from,x)]);
- else if(v==='if'&&words.length===1)o=['score','lives','streak',...vars()].map(x=>word(x));
+ else if(v==='if'&&words.length===1)o=['score','lives','streak',...SENSE,...SENSEG,...vars()].map(x=>word(x));
  else if(v==='if'&&words.length===2)o=['=','>','<'].map(x=>word(x));
  else if(v==='if'&&words.length===3)o=values.map(x=>last(x,x+' then\n    ',['if',words[1],words[2],x]));
  else if(v==='repeat'&&words.length===1)o=values.map(x=>last(x,x+'\n    ',['repeat',x]));
@@ -8498,6 +8543,7 @@ function draw(){pop.hidden=!list.length;pop.textContent='';list.forEach((x,i)=>{
  pop.style.left=Math.max(4,Math.min(c.left-o.left,wrap.clientWidth-pop.offsetWidth-4))+'px';
  const below=o.bottom-c.bottom,above=c.top-o.top;pop.style.maxHeight=Math.max(72,Math.min(180,Math.max(below,above)-6))+'px';
  pop.style.top=(below<pop.offsetHeight&&above>below?c.top-o.top+wrap.scrollTop-pop.offsetHeight-2:y+2)+'px'}
+['keydown','beforeinput','compositionupdate','pointerdown','touchmove','scroll'].forEach(k=>wrap.addEventListener(k,e=>{if(lang()==='sc'&&!pop.contains(e.target)&&!/^(Arrow(Up|Down)|Tab|Escape|Enter)$/.test(e.key)&&(k!=='scroll'||!list.length))next()},{capture:true,passive:true}));
 function use(i){list[i]&&list[i][1]()}
 ta.addEventListener('input',()=>next());wrap.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const at=ta.selectionStart,rest=ta.value.slice(at).split('\n')[0];if(at===ta.selectionEnd&&/^([)\];"']+:?|[)]? ?(\{|then|do|:))$/.test(rest))ta.setSelectionRange(at+rest.length,at+rest.length);setTimeout(next)},true);['click','focus'].forEach(k=>ta.addEventListener(k,()=>setTimeout(next)));ta.addEventListener('blur',()=>{list=[];draw()});
 wrap.addEventListener('keydown',e=>{if(pop.hidden)return;const k=e.key;if(k==='ArrowDown'||k==='ArrowUp'){pick=(pick+(k==='ArrowDown'?1:list.length-1))%list.length;draw();pop.children[pick].scrollIntoView({block:'nearest'})}else if(k==='Tab')use(pick);else if(k==='Escape'){list=[];draw()}else return;e.preventDefault();e.stopPropagation()},true);
@@ -8506,15 +8552,58 @@ function suggest(){const w=(ta.value.slice(0,ta.selectionStart).match(/[A-Za-z_]
  const m=w.length>1?[...EV,...FN,...VR,...CT].filter(x=>x.startsWith(w)&&x!==w).slice(0,6):[];
  chips.innerHTML='';chips.hidden=VIEW;(m.length?m.map(x=>['f',x,x.slice(w.length)]):lang()==='py'?SNIP:LS[lang()]).forEach(([k,t,ins])=>{const b=document.createElement('button');b.type='button';b.className='t'+k;b.textContent=t;
  b.onpointerdown=e=>e.preventDefault();b.onclick=e=>{e.stopPropagation();ta.setRangeText(ins,ta.selectionStart,ta.selectionEnd,'end');hole(ta.selectionStart-ins.length,ins);ta.focus();paint();reveal()};chips.append(b)})}
+/* syntax: the whole script on Save, only the line being edited while typing */
+let liveT=0;
+const bare=(t,L)=>t.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'/g,'""').replace(L==='js'?/\/\/.*/:L==='lua'?/--.*/:L==='py'?/#.*/:/(#|\/\/).*/,'').trim();
+function known(){const c=ta.value,f=new Set(FN),v=new Set([...EV,...VR,'p','q']);
+ for(const m of c.matchAll(/\b(?:def|function)\s+(\w+)\s*\(([^)]*)\)/g)){f.add(m[1]);m[2].split(',').forEach(x=>v.add(x.trim()))}
+ for(const m of c.matchAll(/([A-Za-z_]\w*)\s*(?:[-+*\/]?=(?!=)| to )|\b(?:for|let|const|var|local|change)\s+(\w+)/g))v.add(m[1]||m[2]);return{f,v}}
+function lineErr(raw,n,K){const L=lang();let t=bare(raw,L),was=raw.trim();
+ if(!t||/^(end|else\s*:?|\}|\}\s*else\s*\{?|\{)\s*;?$/.test(t))return'';
+ const at='Line '+n+': ';
+ if(/\bN\b/.test(t))return at+'replace N with a number';
+ if((was.match(/"/g)||[]).length%2&&!/'/.test(was))return at+'text is missing its closing quote';
+ if(/[([,]$/.test(t))return'';
+ if(L==='js')was=was.replace(/^\}\s*/,'').replace(/^else\s+(?=if)/,'');
+ if(L==='lua'||L==='sc')was=was.replace(/^else ?(?=if )/,'');
+ try{let py=toPy({c:was+(L==='js'&&/\{\s*$/.test(was)?'\n}':''),l:L}).trim();
+  if(/^(elif\b|else\s*:)/.test(py))py='if 1:\n    pass\n'+py;
+  if(/:\s*(#.*)?$/.test(py)&&!/\n\s*pass$/.test(py))py+='\n    pass';
+  let bad='';const walk=x=>{if(bad||!Array.isArray(x))return;
+   if(x[0]==='call'&&typeof x[1]==='string'&&!K.f.has(x[1]))bad='there is no function called "'+x[1]+'"';
+   else if(x[0]==='var'&&typeof x[1]==='string'&&!K.v.has(x[1]))bad='"'+x[1]+'" is not defined';x.forEach(walk)};
+  parse(py).forEach(walk);return bad?at+bad:''}
+ catch(e){return at+(e.mini?e.message.replace(/^line \d+: /i,''):'cannot read this line')}}
+function blockErr(){const L=lang();if(L==='py')return[];const open=[],out=[];
+ ta.value.split('\n').forEach((raw,i)=>{const t=bare(raw,L),n=i+1;
+  if(L==='js'){for(const ch of t){if('{(['.includes(ch))open.push([ch,n]);else if('})]'.includes(ch)){const o=open.pop();if(!o||'{(['.indexOf(o[0])!=='})]'.indexOf(ch))out.push('Line '+n+': unexpected "'+ch+'"')}}}
+  else if(/^end$/.test(t)){if(!open.pop())out.push('Line '+n+': "end" has no block to close')}
+  else if(/^(if|when|repeat|while|for|function|local function)\b/.test(t))open.push(['end',n])});
+ open.forEach(([c,n])=>out.push('Line '+n+': missing '+(c==='end'?'"end"':'"'+'})]'['{(['.indexOf(c)]+'"')));return out}
+function fullCheck(){const K=known(),all=CG.check(cur().c),errs=[...blockErr(),...ta.value.split('\n').map((l,i)=>lineErr(l,i+1,K)).filter(Boolean)];
+ if(all&&(!errs.length||/^Add at least/.test(all)))errs.push(all);
+ return errs.length>4?errs.slice(0,4).join('\n')+'\n+'+(errs.length-4)+' more':errs.join('\n')}
+function live(){clearTimeout(liveT);if(VIEW)return;note('');liveT=setTimeout(()=>{if(ov.hidden||document.activeElement!==ta)return;
+ const n=ta.value.slice(0,ta.selectionStart).split('\n').length,e=lineErr(ta.value.split('\n')[n-1],n,known());if(e)note(e,1)},500)}
+let liveLine=-1;
+ta.addEventListener('input',()=>{liveLine=ta.value.slice(0,ta.selectionStart).split('\n').length;live()});
+['click','keyup'].forEach(k=>ta.addEventListener(k,()=>{const n=ta.value.slice(0,ta.selectionStart).split('\n').length;if(n!==liveLine){liveLine=n;live()}}));
 function reveal(){requestAnimationFrame(()=>{const l=hl.children[ta.value.slice(0,ta.selectionStart).split('\n').length-1];if(!l||document.activeElement!==ta)return;
  const r=l.getBoundingClientRect(),o=wrap.getBoundingClientRect();if(r.bottom>o.bottom-8)wrap.scrollTop+=r.bottom-o.bottom+8;else if(r.top<o.top+8)wrap.scrollTop-=o.top+8-r.top})}
-function fit(){const v=window.visualViewport;if(ov.hidden||!v)return;const c=ov.querySelector('.in');c.style.height=v.height+'px';c.style.marginTop=v.offsetTop+'px';reveal()}
+function fit(){const v=window.visualViewport;if(ov.hidden||!v)return;const t=document.activeElement;
+ if(!ov.contains(t)||!/^(INPUT|TEXTAREA)$/.test(t.tagName)||t.readOnly){ov.style.cssText='';return}
+ const k=parseFloat(document.documentElement.style.zoom)||1;
+ Object.assign(ov.style,{top:v.offsetTop/k+'px',left:v.offsetLeft/k+'px',width:v.width/k+'px',height:v.height/k+'px',right:'auto',bottom:'auto'});
+ if(t===ta)reveal();else t.scrollIntoView({block:'nearest'})}
+ov.addEventListener('focusin',()=>setTimeout(fit,50));
+/* keyboard closing: fill the screen at once and hold off zoom changes while it slides away */
+ov.addEventListener('focusout',()=>{window.kbHold=Date.now()+900;setTimeout(fit)});
 window.visualViewport&&['resize','scroll'].forEach(k=>visualViewport.addEventListener(k,fit));
 ta.addEventListener('input',()=>{paint();reveal()});['click','keyup','focus'].forEach(k=>ta.addEventListener(k,()=>{suggest();reveal()}));
 ta.addEventListener('keydown',()=>setTimeout(()=>{paint();reveal()}));
 const back=ov.querySelector('[data-a=close]');back.textContent='Back';back.setAttribute('aria-label','Back');ov.querySelector('.head').prepend(back);
 foot.insertBefore(ov.querySelector('[data-a=tab]'),foot.querySelector('[data-a=save]'));
-function mode(view){VIEW=view;ov.classList.toggle('view',view);ta.readOnly=nm.readOnly=view;allow.hidden=view||!(window.netInfo&&netInfo().on);ov.querySelector('.in').style.cssText=''}
+function mode(view){VIEW=view;ov.classList.toggle('view',view);ta.readOnly=nm.readOnly=view;allow.hidden=view||!(window.netInfo&&netInfo().on);ov.style.cssText=''}
 let sent='';setInterval(()=>{const n=window.netInfo&&netInfo();if(!n||!n.on){sent='';HOSTCODE=null;SHARE=false;return}if(!n.host)return;
  const j=JSON.stringify(SHARE&&PREF.gm==='custom'?{n:cur().n,l:cur().l,c:ov.hidden?cur().c:ta.value}:null);if(j!==sent||Date.now()-(sent.t||0)>3000){netBroadcast({code:JSON.parse(j)});sent=j}},1500);
 allow.firstChild.onchange=e=>{SHARE=e.target.checked};
@@ -8654,6 +8743,14 @@ html body #cgov#cgov .tosh>.hl>div::before{position:absolute}
 html body #cgov#cgov .acpop button{flex:none;width:100%;height:36px!important;min-height:36px!important;margin:0;padding:0 10px;border:0;box-shadow:none;text-align:left;justify-content:flex-start;font-size:14px;white-space:nowrap;overflow:hidden;transform:none}
 html body #cgov#cgov .acpop button[aria-selected=true]{background:var(--acc);color:#fff}
 html body #cgov#cgov .foot .chips{display:none}
+/* no black frame or replayed fade-ins when the keyboard closes in full screen */
+html:fullscreen,html:fullscreen body{background:var(--bg)!important}
+::backdrop{background:var(--bg)!important}
+html body #cgov,html body #cgov :is(.head,.card,details,.allow,.langs){animation:none!important}
+html body #cgov .in{width:100%;max-width:560px}
+@media(pointer:coarse){html body:has(#cgov textarea:focus) #fsbtn#fsbtn{display:none!important}
+html body #cgov:has(textarea:focus) .in{padding-top:8px}}
+html body #cgov .foot .msg{white-space:pre-line;max-height:96px;overflow:auto}
 </style>
 <script id="reqjs">(()=>{
 const bar=(text,btns)=>{document.getElementById('rqbar')?.remove();const d=document.createElement('div');d.id='rqbar';const p=document.createElement('p');p.textContent=text;d.append(p);btns.forEach(([n,f,c])=>{const b=document.createElement('button');b.type='button';b.textContent=n;b.className=c||'';b.onclick=()=>{d.remove();f&&f()};d.append(b)});document.body.append(d);if(!btns.length)setTimeout(()=>d.remove(),2500)};
