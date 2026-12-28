@@ -8336,7 +8336,7 @@ const pyLine=line=>{const q=[];let t=line.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|
 function toPy(m){const src=tidy(m.c),l=m.l||'py';if(l==='py')return src.split('\n').map(pyLine).join('\n');
  const out=[];let d=0;const put=(n,t)=>{while(out.length<n)out.push('');out.push('    '.repeat(d)+t)};
  const strings=[],hide=s=>s.replace(/"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'/g,x=>'§'+(strings.push(x)-1)+'§'),show=s=>s.replace(/§(\d+)§/g,(_,i)=>strings[i]);
- const ops=s=>s.replace(/!==?|~=/g,'!=').replace(/===/g,'==').replace(/&&/g,' and ').replace(/\|\|/g,' or ').replace(/!(?!=)/g,' not ').replace(/\btrue\b/g,'True').replace(/\bfalse\b/g,'False').replace(/\b(null|nil)\b/g,'None').replace(/\btostring\b/g,'str').replace(/\.\./g,'+').trim();
+ const ops=s=>(l==='sc'?s.replace(/\b(score|lives|streak)\b(?!\s*\()/g,'$1(p)').replace(/([^=!<>])=(?!=)/g,'$1=='):s).replace(/!==?|~=/g,'!=').replace(/===/g,'==').replace(/&&/g,' and ').replace(/\|\|/g,' or ').replace(/!(?!=)/g,' not ').replace(/\btrue\b/g,'True').replace(/\bfalse\b/g,'False').replace(/\b(null|nil)\b/g,'None').replace(/\btostring\b/g,'str').replace(/\.\./g,'+').trim();
  if(l==='js'){
   const s=hide(src).replace(/\/\/.*$/gm,'');let buf='',par=0,line=0,at=0;const open=[];
   const stmt=()=>{let t=buf.trim();buf='';if(!t)return;t=ops(t.replace(/^(let|const|var)\s+/,'').replace(/^(\w+(\[.*\])?)\+\+$/,'$1 += 1').replace(/^(\w+(\[.*\])?)--$/,'$1 -= 1'));put(at,t==='continue'||t==='break'||t.startsWith('return')?t:t)};
@@ -8375,6 +8375,10 @@ function toPy(m){const src=tidy(m.c),l=m.l||'py';if(l==='py')return src.split('\
    if(r=t.match(/^set (score|lives) to (.+)$/))return put(n,'set_'+r[1]+'(p, '+ops(r[2])+')');
    if(r=t.match(/^say (.+)$/))return put(n,'say(p, str('+ops(r[1])+'))');
    if(t==='eliminate')return put(n,'eliminate(p)');
+   if(r=t.match(/^set (\w+) to (.+)$/))return put(n,r[1]+' = '+ops(r[2]));
+   if(r=t.match(/^change (\w+) by (.+)$/))return put(n,r[1]+' += '+ops(r[2]));
+   if(t==='for each other')return block('for q in others(p):');
+   if(r=t.match(/^change their score by (.+)$/))return put(n,'add_score(q, '+ops(r[1])+')');
    if(t==='win')return put(n,'winner = p');
    put(n,ops(t))})}
  return show(out.join('\n'))+'\n'}
@@ -8415,12 +8419,12 @@ function show(){const c=cur();sel.innerHTML='';DB.list.forEach((x,i)=>sel.add(ne
 function keep(){const c=cur();c.n=nm.value.trim()||'My mode';c.c=ta.value;save()}
 sel.onchange=()=>{const i=+sel.value;keep();DB.cur=i;save();show()};
 ['keydown','keyup','keypress'].forEach(k=>ov.addEventListener(k,e=>e.stopPropagation()));
-ta.onkeydown=e=>{e.stopPropagation();if(e.key==='Tab'){e.preventDefault();ta.setRangeText('    ',ta.selectionStart,ta.selectionEnd,'end')}else if(e.key==='Enter'){e.preventDefault();const b=ta.value.slice(0,ta.selectionStart).split('\n').pop();ta.setRangeText('\n'+b.match(/^ */)[0]+(/:\s*$/.test(b)?'    ':''),ta.selectionStart,ta.selectionEnd,'end')}};
+ta.onkeydown=e=>{e.stopPropagation();if(e.key==='Tab'){e.preventDefault();ta.setRangeText('    ',ta.selectionStart,ta.selectionEnd,'end')}else if(e.key==='Enter'){e.preventDefault();const b=ta.value.slice(0,ta.selectionStart).split('\n').pop();ta.setRangeText('\n'+b.match(/^ */)[0]+(/(:|\{|\bthen|\bdo|^\s*when \w+|^\s*repeat \w+|^\s*for each other)\s*$/.test(b)?'    ':''),ta.selectionStart,ta.selectionEnd,'end')}};
 ov.onclick=e=>{const a=e.target.closest('button')?.dataset.a;if(!a)return;
  if(a==='tab'){ta.setRangeText('    ',ta.selectionStart,ta.selectionEnd,'end');ta.focus()}
  if(a==='new'){if(DB.list.length>=20)return note('20 modes is the limit',1);keep();DB.cur=DB.list.push({n:'My mode',c:'def on_correct(p):\n    add_score(p, 1)\n'})-1;save();show()}
  if(a==='del'){if(DB.list.length<2)return note('Keep at least one mode',1);const b=e.target.closest('button');if(!b.dataset.s){b.dataset.s=1;b.textContent='Sure?';setTimeout(()=>{delete b.dataset.s;b.textContent='Delete'},3000);return}DB.list.splice(DB.cur,1);DB.cur=0;save();show()}
- if(a==='save'){keep();const i=DB.cur;show();const bad=CG.check(cur().c);note(bad||'Saved. No errors found.',bad);const b=document.getElementById('cgopen');if(b)b.textContent='Edit rules: '+cur().n}
+ if(a==='save'){keep();const i=DB.cur;show();const bad=CG.check(cur().c)||(/\bN\b/.test(cur().c.replace(/"[^"\n]*"/g,''))?'Replace N with a number':'');note(bad||'Saved. No errors found.',bad);const b=document.getElementById('cgopen');if(b)b.textContent='Edit rules: '+cur().n}
  if(a==='tab')paint();
  if(a==='close'){if(!VIEW)keep();ov.hidden=true;setup()}
 };
@@ -8437,24 +8441,80 @@ FN=['score','add_score','set_score','streak','lives','set_lives','eliminate','al
 const esc=s=>s.replace(/&/g,'&amp;').replace(/</g,'&lt;');
 const color=l=>l.replace(lang()==='js'?/(\/\/.*)|("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_]\w*)|([^\/"'\w]+|\/)/g:lang()==='lua'?/(--.*)|("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_]\w*)|([^-"'\w]+|-)/g:/(#.*)|("(?:[^"\\]|\\.)*"?|'(?:[^'\\]|\\.)*'?)|(\b\d+(?:\.\d+)?\b)|([A-Za-z_]\w*)|([^#"'\w]+)/g,(m,c,s,n,w,o)=>{
  const k=c?'c':s?'s':n?'n':w?(EV.includes(w)?'e':CT.includes(w)||/^(function|let|const|var|of|local|end|then|do|elseif|when|repeat|change|set|to|by)$/.test(w)?'k':FN.includes(w)?'f':VR.includes(w)?'v':''):'';return k?'<span class="t'+k+'">'+esc(m)+'</span>':esc(m)});
-const SNIP=[['e','on start','def on_start():\n    '],['e','on correct','def on_correct(p):\n    '],['e','on wrong','def on_wrong(p):\n    '],['k','if','if :'],['k','for','for q in others(p):'],['f','add score','add_score(p, 1)'],['f','say','say(p, "Nice!")'],['f','eliminate','eliminate(p)'],['v','winner','winner = p']];
-const LS={js:[['e','on correct','function on_correct(p) {\n  '],['e','on wrong','function on_wrong(p) {\n  '],['k','if','if () {\n  '],['k','}','}\n'],['f','add score','add_score(p, 1);'],['v','winner','winner = p;']],
-lua:[['e','on correct','function on_correct(p)\n  '],['e','on wrong','function on_wrong(p)\n  '],['k','if','if  then\n  '],['k','end','end\n'],['f','add score','add_score(p, 1)'],['v','winner','winner = p']],
-sc:[['e','when correct','when correct\n  '],['e','when wrong','when wrong\n  '],['k','if','if streak(p) > 2 then\n  '],['k','repeat','repeat 3\n  '],['f','change score','change score by 1'],['f','say','say "Nice!"'],['v','win','win'],['k','end','end\n']]};
+const SNIP=[['e','on start','def on_start():\n    '],['e','on correct','def on_correct(p):\n    '],['e','on wrong','def on_wrong(p):\n    '],['k','if','if N:'],['k','for','for q in others(p):'],['f','add score','add_score(p, N)'],['f','say','say(p, "")'],['f','eliminate','eliminate(p)'],['v','winner','winner = p'],['v','variable','my_var = N']];
+const LS={js:[['e','on correct','function on_correct(p) {\n  '],['e','on wrong','function on_wrong(p) {\n  '],['k','if','if (N) {\n  '],['k','}','}\n'],['f','add score','add_score(p, N);'],['v','winner','winner = p;'],['v','variable','let my_var = N;']],
+lua:[['e','on correct','function on_correct(p)\n  '],['e','on wrong','function on_wrong(p)\n  '],['k','if','if N then\n  '],['k','end','end\n'],['f','add score','add_score(p, N)'],['v','winner','winner = p'],['v','variable','my_var = N']],
+sc:[['e','when correct','when correct\n  '],['e','when wrong','when wrong\n  '],['k','if','if N then\n  '],['k','repeat','repeat N\n  '],['f','change score','change score by N'],['f','say','say ""'],['v','win','win'],['k','end','end\n'],['v','variable','set my_var to N']]};
+const TYPED={py:{'on start':0,'on correct':1,'on wrong':2,'if':3,'for':4,'add score':5,'say':6,'eliminate':7,'winner':8},
+js:{'on correct':0,'on wrong':1,'if':2,'add score':4,'winner':5},lua:{'on correct':0,'on wrong':1,'if':2,'end':3,'add score':4,'winner':5},sc:{'when correct':0,'when wrong':1,'if':2,'repeat':3,'change score':4,'say':5,'win':6,'end':7}};
+function typed(line){const L=lang(),k=line.trim().replace(/(\(\s*p?\s*\))?\s*:?$/,'').replace(/_/g,' '),i=Object.hasOwn(TYPED[L],k)?TYPED[L][k]:undefined;return i===undefined?null:(L==='py'?SNIP:LS[L])[i][2]}
+function expandLine(){const at=ta.selectionStart,start=ta.value.lastIndexOf('\n',at-1)+1,line=ta.value.slice(start,at),rest=ta.value.slice(at).split('\n')[0],ins=typed(line);
+ if(ins===null||rest.trim()||VIEW)return false;let pad=line.match(/^\s*/)[0];if(/^(end|\}|else)/.test(ins))pad=pad.replace(/ {1,4}$/,'');ta.setRangeText(pad+ins.replace(/\n/g,'\n'+pad),start,at,'end');
+ if(/\bN\b|""/.test(ins))hole(start,ta.value.slice(start,ta.selectionStart));else if(!/[\n ]$/.test(ins))ta.setRangeText('\n'+pad,ta.selectionStart,ta.selectionStart,'end');return true}
+wrap.addEventListener('keydown',e=>{if(e.key==='Enter'&&expandLine()){e.preventDefault();e.stopPropagation();paint();reveal()}},true);
+ta.addEventListener('input',e=>{if(e.inputType!=='insertLineBreak')return;const c=ta.selectionStart;ta.setRangeText('',c-1,c,'end');if(!expandLine())ta.setRangeText('\n',ta.selectionStart,ta.selectionStart,'end');paint()});
+/* Save also completes names left on their own line */
+function expandAll(){ta.value=ta.value.split('\n').map((l,n,all)=>{const ins=typed(l);if(ins===null||/^\s*(if|for|end|repeat)\b/.test(l))return l;return l.match(/^\s*/)[0]+ins.replace(/\s+$/,'')}).join('\n');paint()}
+ov.addEventListener('click',e=>{if(e.target.closest('[data-a=save]'))expandAll()},true);
+const pop=document.createElement('div');pop.className='acpop';pop.setAttribute('role','listbox');pop.hidden=true;wrap.append(pop);
+let list=[],pick=0,cut=0;
+const vars=()=>[...new Set([...ta.value.matchAll(/^\s*(?:let |const |var |local |set )?([A-Za-z_]\w*)(?:\s*=(?!=)| to )/gm)].map(m=>m[1]))].filter(v=>v!=='winner'&&v!=='score'&&v!=='lives');
+/* one step at a time: only the next part of the line is offered */
+function put(from,text){ta.setRangeText(text,from,ta.selectionEnd,'end');ta.focus();hole(from,text);paint();reveal();next()}
+function code(words,L){const[v,a,b,c]=words,val=x=>['score','lives','streak'].includes(x)?x+'(p)':x;
+ if(v==='when')return{js:'function on_'+a+(a==='start'?'()':'(p)')+' {\n  ',lua:'function on_'+a+(a==='start'?'()':'(p)')+'\n  ',py:'def on_'+a+(a==='start'?'()':'(p)')+':\n    '}[L];
+ const semi=L==='js'?';':'';
+ if(v==='set')return(a==='score'||a==='lives'?'set_'+a+'(p, '+val(b)+')':(L==='js'?'let ':'')+a+' = '+val(b))+semi;
+ if(v==='change')return(a==='score'?'add_score(p, '+val(b)+')':a==='lives'?'set_lives(p, lives(p) + '+val(b)+')':L==='lua'?a+' = '+a+' + '+val(b):a+' += '+val(b))+semi;
+ if(v==='if'){const t=val(a)+' '+(b==='='?'==':b)+' '+val(c);return{js:'if ('+t+') {\n  ',lua:'if '+t+' then\n  ',py:'if '+t+':\n    '}[L]}
+ if(v==='repeat')return{js:'for (let i = 0; i < '+val(a)+'; i++) {\n  ',lua:'for i = 1, '+val(a)+' do\n  ',py:'for i in range('+val(a)+'):\n    '}[L]}
+function next(){const L=lang(),at=ta.selectionStart,end=ta.selectionEnd,start=ta.value.lastIndexOf('\n',at-1)+1,rest=ta.value.slice(end).split('\n')[0],sel=ta.value.slice(at,end);
+ list=[];if(VIEW||document.activeElement!==ta||rest.trim()||(sel&&sel!=='N'))return draw();
+ const line=ta.value.slice(start,at),pad=line.match(/^\s*/)[0],words=line.slice(pad.length).split(' '),part=sel?'':words.pop(),from=at-part.length,v=words[0];
+ const done=all=>{let t=code(all,L);if(all.includes('N'))t=t.replace(/\n\s*$/,'');put(start,pad+t.replace(/\n/g,'\n'+pad))};
+ const word=(w,show)=>[show||w,()=>put(from,w+' ')];
+ const last=(w,sc,all,show)=>[show||w,()=>L==='sc'?put(from,all.includes('N')?sc.replace(/\n\s*$/,''):sc):done(all)];
+ const names=['score','lives',...vars()],values=['N',...vars()];
+ let o=[];
+ if(sel){o=values.map(x=>[x,()=>{if(x!=='N')put(at,x)}])}
+ else if(!words.length){const whole=(n,py,js,lua,sc)=>[n,()=>{const t={py,js,lua,sc}[L];put(start,(/^(end|else)/.test(n)?pad.replace(/ {1,4}$/,''):pad)+t)}];
+  o=[word('when'),word('change'),word('set'),word('if'),word('repeat'),whole('say','say(p, "")','say(p, "");','say(p, "")','say ""'),whole('eliminate','eliminate(p)','eliminate(p);','eliminate(p)','eliminate'),whole('win','winner = p','winner = p;','winner = p','win'),
+  whole('else','else:\n    ','} else {\n  ','else\n  ','else\n    '),...(L==='py'?[]:[whole('end','','}\n','end\n','end\n')])]}
+ else if(v==='when'&&words.length===1)o=['start','correct','wrong'].map(x=>last(x,x+'\n    ',['when',x]));
+ else if((v==='change'||v==='set')&&words.length===1)o=[...names.map(x=>word(x)),...(v==='set'?[word('my_var','new variable')]:[])];
+ else if((v==='change'||v==='set')&&words.length===2){const join=v==='set'?'to':'by';o=values.map(x=>last(x,join+' '+x,[v,words[1],x]))}
+ else if((v==='change'||v==='set')&&words.length===3)o=values.map(x=>[x,()=>put(from,x)]);
+ else if(v==='if'&&words.length===1)o=['score','lives','streak',...vars()].map(x=>word(x));
+ else if(v==='if'&&words.length===2)o=['=','>','<'].map(x=>word(x));
+ else if(v==='if'&&words.length===3)o=values.map(x=>last(x,x+' then\n    ',['if',words[1],words[2],x]));
+ else if(v==='repeat'&&words.length===1)o=values.map(x=>last(x,x+'\n    ',['repeat',x]));
+ list=o.filter(([n])=>sel||(n.startsWith(part)&&n!==part));pick=0;draw()}
+/* after inserting, highlight the first N so typing replaces it */
+function hole(from,text){const m=text.match(/\bN\b/);if(m)ta.setSelectionRange(from+m.index,from+m.index+1);else if(text.includes('""')){const c=from+text.indexOf('""')+1;ta.setSelectionRange(c,c)}}
+function draw(){pop.hidden=!list.length;pop.textContent='';list.forEach((x,i)=>{const b=document.createElement('button');b.type='button';b.textContent=x[0];b.setAttribute('role','option');b.setAttribute('aria-selected',i===pick);b.onpointerdown=e=>e.preventDefault();b.onclick=e=>{e.stopPropagation();use(i)};pop.append(b)});
+ if(!list.length)return;if(!pick)pop.scrollTop=0;const before=ta.value.slice(0,ta.selectionStart).split('\n'),row=hl.children[before.length-1];if(!row)return;
+ let col=before.pop().length,node,r=document.createRange();const w=document.createTreeWalker(row,NodeFilter.SHOW_TEXT);while((node=w.nextNode())){if(col<=node.length)break;col-=node.length}
+ if(!node)return;r.setStart(node,col);const c=r.getClientRects()[0]||row.getBoundingClientRect(),o=wrap.getBoundingClientRect(),y=c.bottom-o.top+wrap.scrollTop;
+ pop.style.left=Math.max(4,Math.min(c.left-o.left,wrap.clientWidth-pop.offsetWidth-4))+'px';
+ const below=o.bottom-c.bottom,above=c.top-o.top;pop.style.maxHeight=Math.max(72,Math.min(180,Math.max(below,above)-6))+'px';
+ pop.style.top=(below<pop.offsetHeight&&above>below?c.top-o.top+wrap.scrollTop-pop.offsetHeight-2:y+2)+'px'}
+function use(i){list[i]&&list[i][1]()}
+ta.addEventListener('input',()=>next());wrap.addEventListener('keydown',e=>{if(e.key!=='Enter')return;const at=ta.selectionStart,rest=ta.value.slice(at).split('\n')[0];if(at===ta.selectionEnd&&/^([)\];"']+:?|[)]? ?(\{|then|do|:))$/.test(rest))ta.setSelectionRange(at+rest.length,at+rest.length);setTimeout(next)},true);['click','focus'].forEach(k=>ta.addEventListener(k,()=>setTimeout(next)));ta.addEventListener('blur',()=>{list=[];draw()});
+wrap.addEventListener('keydown',e=>{if(pop.hidden)return;const k=e.key;if(k==='ArrowDown'||k==='ArrowUp'){pick=(pick+(k==='ArrowDown'?1:list.length-1))%list.length;draw();pop.children[pick].scrollIntoView({block:'nearest'})}else if(k==='Tab')use(pick);else if(k==='Escape'){list=[];draw()}else return;e.preventDefault();e.stopPropagation()},true);
 function paint(){langs.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.l===lang()));hl.innerHTML=ta.value.split('\n').map(l=>'<div>'+color(l)+'\u200b</div>').join('');suggest()}
 function suggest(){const w=(ta.value.slice(0,ta.selectionStart).match(/[A-Za-z_]\w*$/)||[''])[0];
  const m=w.length>1?[...EV,...FN,...VR,...CT].filter(x=>x.startsWith(w)&&x!==w).slice(0,6):[];
  chips.innerHTML='';chips.hidden=VIEW;(m.length?m.map(x=>['f',x,x.slice(w.length)]):lang()==='py'?SNIP:LS[lang()]).forEach(([k,t,ins])=>{const b=document.createElement('button');b.type='button';b.className='t'+k;b.textContent=t;
- b.onpointerdown=e=>e.preventDefault();b.onclick=e=>{e.stopPropagation();ta.setRangeText(ins,ta.selectionStart,ta.selectionEnd,'end');if(/^if (:| then)/.test(ins)){const at=ta.selectionStart-ins.length+3;ta.setSelectionRange(at,at)}ta.focus();paint();reveal()};chips.append(b)})}
+ b.onpointerdown=e=>e.preventDefault();b.onclick=e=>{e.stopPropagation();ta.setRangeText(ins,ta.selectionStart,ta.selectionEnd,'end');hole(ta.selectionStart-ins.length,ins);ta.focus();paint();reveal()};chips.append(b)})}
 function reveal(){requestAnimationFrame(()=>{const l=hl.children[ta.value.slice(0,ta.selectionStart).split('\n').length-1];if(!l||document.activeElement!==ta)return;
  const r=l.getBoundingClientRect(),o=wrap.getBoundingClientRect();if(r.bottom>o.bottom-8)wrap.scrollTop+=r.bottom-o.bottom+8;else if(r.top<o.top+8)wrap.scrollTop-=o.top+8-r.top})}
-function fit(){const v=window.visualViewport;if(ov.hidden||!v)return;ov.style.top=v.offsetTop+'px';ov.style.height=v.height+'px';ov.style.bottom='auto';reveal()}
+function fit(){const v=window.visualViewport;if(ov.hidden||!v)return;const c=ov.querySelector('.in');c.style.height=v.height+'px';c.style.marginTop=v.offsetTop+'px';reveal()}
 window.visualViewport&&['resize','scroll'].forEach(k=>visualViewport.addEventListener(k,fit));
 ta.addEventListener('input',()=>{paint();reveal()});['click','keyup','focus'].forEach(k=>ta.addEventListener(k,()=>{suggest();reveal()}));
 ta.addEventListener('keydown',()=>setTimeout(()=>{paint();reveal()}));
 const back=ov.querySelector('[data-a=close]');back.textContent='Back';back.setAttribute('aria-label','Back');ov.querySelector('.head').prepend(back);
 foot.insertBefore(ov.querySelector('[data-a=tab]'),foot.querySelector('[data-a=save]'));
-function mode(view){VIEW=view;ov.classList.toggle('view',view);ta.readOnly=nm.readOnly=view;allow.hidden=view||!(window.netInfo&&netInfo().on);ov.style.cssText=''}
+function mode(view){VIEW=view;ov.classList.toggle('view',view);ta.readOnly=nm.readOnly=view;allow.hidden=view||!(window.netInfo&&netInfo().on);ov.querySelector('.in').style.cssText=''}
 let sent='';setInterval(()=>{const n=window.netInfo&&netInfo();if(!n||!n.on){sent='';HOSTCODE=null;SHARE=false;return}if(!n.host)return;
  const j=JSON.stringify(SHARE&&PREF.gm==='custom'?{n:cur().n,l:cur().l,c:ov.hidden?cur().c:ta.value}:null);if(j!==sent||Date.now()-(sent.t||0)>3000){netBroadcast({code:JSON.parse(j)});sent=j}},1500);
 allow.firstChild.onchange=e=>{SHARE=e.target.checked};
@@ -8578,6 +8638,22 @@ html body #cgov .foot [data-a=save]{height:48px!important;min-height:48px!import
 html body #cgov.view .foot{display:none}
 @media(pointer:coarse){html body #cgov:has(textarea:focus) :is(.card:has(select),details,.allow,.head){display:none}}
 @media(max-height:500px){html body #cgov details,html body #cgov .card:has(select){display:none}}
+html body:has(#cgov:not([hidden])) #menu{visibility:hidden}
+html body #cgov{inset:0;background:var(--bg)}
+html body #cgov .in{margin-block:0;margin-inline:auto}
+html body #cgov .in{overflow:auto}
+html body #cgov .tosh{min-height:110px}
+@media(pointer:coarse){html body #cgov:has(textarea:focus) .langs{display:none}}
+/* the typed text is invisible, so the colored copy must measure exactly like it for the cursor to line up */
+html body #cgov#cgov .tosh>textarea,html body #cgov#cgov .tosh>.hl,html body #cgov#cgov .tosh>.hl *{font-family:'PxSym','Pixelify Sans',monospace!important;font-size:16px!important;font-weight:400!important;font-style:normal!important;line-height:24px!important;letter-spacing:0!important;word-spacing:0!important;font-kerning:none!important;font-variant-ligatures:none!important;text-rendering:geometricPrecision!important;text-transform:none!important}
+html body #cgov#cgov .tosh>.hl *{margin:0;padding:0;border:0}
+html body #cgov#cgov .tosh>.hl>div::before{position:absolute}
+#cgov .tosh{position:relative}
+#cgov .acpop{position:absolute;z-index:3;display:flex;flex-direction:column;overflow:auto;max-width:calc(100% - 8px);min-width:180px;background:var(--card);border:3px solid var(--acc);box-shadow:4px 4px 0 rgba(0,0,0,.35)}
+#cgov .acpop[hidden]{display:none}
+html body #cgov#cgov .acpop button{flex:none;width:100%;height:36px!important;min-height:36px!important;margin:0;padding:0 10px;border:0;box-shadow:none;text-align:left;justify-content:flex-start;font-size:14px;white-space:nowrap;overflow:hidden;transform:none}
+html body #cgov#cgov .acpop button[aria-selected=true]{background:var(--acc);color:#fff}
+html body #cgov#cgov .foot .chips{display:none}
 </style>
 <script id="reqjs">(()=>{
 const bar=(text,btns)=>{document.getElementById('rqbar')?.remove();const d=document.createElement('div');d.id='rqbar';const p=document.createElement('p');p.textContent=text;d.append(p);btns.forEach(([n,f,c])=>{const b=document.createElement('button');b.type='button';b.textContent=n;b.className=c||'';b.onclick=()=>{d.remove();f&&f()};d.append(b)});document.body.append(d);if(!btns.length)setTimeout(()=>d.remove(),2500)};
